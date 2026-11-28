@@ -82,6 +82,13 @@ class MemoryStore:
             else:
                 self._id_counters[name] = 0
         self.event_log = EventLog()
+        # 展位确认链路：面积预留 / 受理（受理号） / 确认回执
+        self.reservations: list[dict[str, Any]] = []
+        self.acceptances: list[dict[str, Any]] = []
+        self.receipts: list[dict[str, Any]] = []
+        self._reservation_counter = 0
+        self._acceptance_counter = 0
+        self._receipt_counter = 0
         # 索引：展位编号 → 展位记录
         self._booth_index: dict[str, dict[str, Any]] = {}
         for row in self._tables.get("booth", []):
@@ -165,6 +172,68 @@ class MemoryStore:
 
     def booth_handover(self, booth_no: str) -> list[dict[str, Any]]:
         return self._booth_handover_index.get(booth_no, [])
+
+    # ---------- 展位确认链路：预留 / 受理 / 回执 ----------
+
+    def next_reservation_no(self) -> str:
+        self._reservation_counter += 1
+        return f"RSV-{self._reservation_counter:04d}"
+
+    def next_acceptance_no(self) -> str:
+        self._acceptance_counter += 1
+        return f"ACC-{self._acceptance_counter:04d}"
+
+    def next_receipt_no(self) -> str:
+        self._receipt_counter += 1
+        return f"RCP-{self._receipt_counter:04d}"
+
+    def find_acceptance(self, acceptance_no: str) -> dict[str, Any] | None:
+        for acc in self.acceptances:
+            if acc.get("受理号") == acceptance_no:
+                return acc
+        return None
+
+    def pending_acceptance_for_booth(self, booth_no: str) -> dict[str, Any] | None:
+        for acc in self.acceptances:
+            if acc.get("booth_no") == booth_no and acc.get("status") == "待办":
+                return acc
+        return None
+
+    def latest_acceptance_for_booth(self, booth_no: str) -> dict[str, Any] | None:
+        matches = [acc for acc in self.acceptances if acc.get("booth_no") == booth_no]
+        return matches[-1] if matches else None
+
+    def active_reservation_for_booth(self, booth_no: str) -> dict[str, Any] | None:
+        for rsv in self.reservations:
+            if rsv.get("booth_no") == booth_no and rsv.get("status") == "生效中":
+                return rsv
+        return None
+
+    def active_reservation_for_design(self, design_id: int) -> dict[str, Any] | None:
+        for rsv in self.reservations:
+            if rsv.get("design_id") == design_id and rsv.get("status") == "生效中":
+                return rsv
+        return None
+
+    def reservations_for_design(self, design_id: int) -> list[dict[str, Any]]:
+        return [rsv for rsv in self.reservations if rsv.get("design_id") == design_id]
+
+    def latest_reservation_for_booth(self, booth_no: str) -> dict[str, Any] | None:
+        matches = [rsv for rsv in self.reservations if rsv.get("booth_no") == booth_no]
+        return matches[-1] if matches else None
+
+    def receipt_for_acceptance(self, acceptance_no: str) -> dict[str, Any] | None:
+        for rcp in self.receipts:
+            if rcp.get("受理号") == acceptance_no:
+                return rcp
+        return None
+
+    def receipt_for_booth(self, booth_no: str) -> dict[str, Any] | None:
+        matches = [rcp for rcp in self.receipts if rcp.get("booth_no") == booth_no]
+        return matches[-1] if matches else None
+
+    def receipts_for_acceptance(self, acceptance_no: str) -> list[dict[str, Any]]:
+        return [rcp for rcp in self.receipts if rcp.get("受理号") == acceptance_no]
 
     def rebuild_indices(self) -> None:
         """重建所有跨模块索引（在数据变更后调用）。"""

@@ -37,11 +37,55 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
+    <!-- 展位确认链路：受理号查询（仅展位编排工作台） -->
+    <section v-if="meta.key === 'booth'" class="acceptance-panel">
+      <form class="filter-bar" @submit.prevent="queryAcceptance">
+        <label class="filter-item">
+          <span>受理号</span>
+          <input
+            v-model="acceptanceNo"
+            data-testid="acceptance-input"
+            placeholder="输入受理号，如 ACC-0001"
+          />
+        </label>
+        <button class="btn" data-testid="query-acceptance" type="submit">查询确认进度</button>
+      </form>
+      <div v-if="acceptanceResult" class="acceptance-result" data-testid="acceptance-result">
+        <p>
+          展位 {{ acceptanceResult.booth_no }}（{{ acceptanceResult.booth_status }}）
+          | 受理状态：{{ acceptanceResult.acceptance?.status }}
+          | 面积预留：{{ acceptanceResult.reservation_status }}
+          <template v-if="acceptanceResult.reservation?.release_reason">
+            （{{ acceptanceResult.reservation.release_reason }}）
+          </template>
+        </p>
+        <p v-if="acceptanceResult.design_used">
+          当时所用方案：{{ acceptanceResult.design_used['设计风格'] }}
+          （{{ acceptanceResult.design_used['登记编号'] }}，当前{{ acceptanceResult.design_used['status'] }}）
+        </p>
+        <p v-if="acceptanceResult.receipt">
+          确认回执：{{ acceptanceResult.receipt['回执编号'] }}
+          <span v-if="acceptanceResult.receipt_duplicated" class="text-danger">（重复签发异常）</span>
+        </p>
+        <p :class="acceptanceResult.entry_qualification.valid ? 'text-success' : 'text-danger'">
+          当前进场资格：{{ acceptanceResult.entry_qualification.status }}
+          <span v-if="acceptanceResult.entry_qualification.reason">
+            — {{ acceptanceResult.entry_qualification.reason }}
+          </span>
+        </p>
+        <p v-if="acceptanceResult.area_reusable_for_reapply" class="text-success">
+          该面积已退出占用，可用于补办审核和进场
+        </p>
+      </div>
+      <p v-if="acceptanceError" class="error-text">{{ acceptanceError }}</p>
+    </section>
+
     <table class="data-table">
       <thead>
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
           <th>当前状态</th>
+          <th v-for="column in extraColumns" :key="column">{{ column }}</th>
           <th>可执行动作</th>
         </tr>
       </thead>
@@ -49,6 +93,7 @@
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
+          <td v-for="column in extraColumns" :key="column">{{ row[column] || '—' }}</td>
           <td class="row-actions">
             <button
               v-for="action in meta.actions"
@@ -63,7 +108,7 @@
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 2" class="empty-state">
+          <td :colspan="meta.fields.length + extraColumns.length + 2" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
@@ -88,6 +133,7 @@
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="noticeMessage" class="notice-text">{{ noticeMessage }}</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
   </section>
@@ -103,6 +149,8 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
+import { fetchAcceptanceStatus } from '@/api/exhibition-client'
+import type { AcceptanceStatus } from '@/data/exhibition-types'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -110,11 +158,24 @@ const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const noticeMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+// 展位确认链路在列表上的附加列：受理号/进场资格（展位）、预留状态/使用结果（方案）
+const EXTRA_COLUMNS: Record<string, string[]> = {
+  booth: ['受理号', '进场资格'],
+  design: ['预留状态', '使用结果'],
+}
+const extraColumns = computed(() => EXTRA_COLUMNS[meta.key] ?? [])
+
+const acceptanceNo = ref('')
+const acceptanceResult = ref<AcceptanceStatus | null>(null)
+const acceptanceError = ref('')
+
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -135,6 +196,21 @@ function resetFilters() {
   void reload()
 }
 
+async function queryAcceptance() {
+  acceptanceResult.value = null
+  acceptanceError.value = ''
+  const no = acceptanceNo.value.trim()
+  if (!no) {
+    acceptanceError.value = '请输入受理号'
+    return
+  }
+  try {
+    acceptanceResult.value = await fetchAcceptanceStatus(no)
+  } catch (error) {
+    acceptanceError.value = error instanceof Error ? error.message : '受理号查询失败'
+  }
+}
+
 async function exportRows() {
   errorMessage.value = ''
   try {
@@ -153,6 +229,7 @@ function openCreate() {
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await createEntry(meta.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
@@ -167,9 +244,11 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = result.message
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
@@ -189,3 +268,23 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.acceptance-panel {
+  margin: 12px 0;
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+}
+.acceptance-result {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.notice-text {
+  color: #52c41a;
+  margin-left: 12px;
+}
+.text-success { color: #52c41a; }
+.text-danger { color: #f5222d; }
+</style>

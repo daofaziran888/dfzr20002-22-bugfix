@@ -1,6 +1,13 @@
 /** 跨模块会展引擎 API：执行历史、配额视图、进度推进等。 */
 import { request } from './client'
-import type { ExhibitionHistory, QuotaSummary, DAGStatus, HandoverResult } from '@/data/exhibition-types'
+import type {
+  AcceptanceStatus,
+  BoothConfirmation,
+  ExhibitionHistory,
+  QuotaSummary,
+  DAGStatus,
+  HandoverResult,
+} from '@/data/exhibition-types'
 
 const EXHIBITION_BASE = '/api/exhibition'
 
@@ -48,5 +55,17 @@ export async function fetchDAGStatus(): Promise<DAGStatus> {
 
 export async function fetchScheduleConflicts(): Promise<{ conflicts: Record<string, unknown>[]; count: number }> {
   const response = await request(`${EXHIBITION_BASE}/conflicts`)
+  return await response.json()
+}
+
+export async function fetchAcceptanceStatus(acceptanceNo: string): Promise<AcceptanceStatus> {
+  const response = await request(`${EXHIBITION_BASE}/confirmation/${encodeURIComponent(acceptanceNo)}`)
+  if (!response.ok) throw new Error('受理号查询失败')
+  return await response.json()
+}
+
+export async function fetchBoothConfirmation(boothNo: string): Promise<BoothConfirmation> {
+  const response = await request(`${EXHIBITION_BASE}/booth/${encodeURIComponent(boothNo)}/confirmation`)
+  if (!response.ok) throw new Error('展位确认状态查询失败')
   return await response.json()
 }

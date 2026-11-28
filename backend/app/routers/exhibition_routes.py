@@ -180,3 +180,23 @@ def cross_snapshot(booth_no: str) -> dict:
     if not result["ok"]:
         raise HTTPException(status_code=404, detail=result["reason"])
     return result
+
+
+# ---------- 展位确认链路：受理号与回执查询 ----------
+
+@exhibition_router.get("/confirmation/{acceptance_no}")
+def confirmation_by_acceptance(acceptance_no: str) -> dict:
+    """受理号查询：受理状态、预留去向、回执、当时所用方案与当前进场资格。"""
+    result = exhibition.confirmation_status_by_acceptance(acceptance_no)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result
+
+
+@exhibition_router.get("/booth/{booth_no}/confirmation")
+def booth_confirmation(booth_no: str) -> dict:
+    """展位确认状态：受理号、回执编号、预留状态与当前进场资格。"""
+    result = exhibition.booth_confirmation_status(booth_no)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result

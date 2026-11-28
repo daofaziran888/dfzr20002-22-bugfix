@@ -84,3 +84,35 @@ export interface HandoverResult {
   handover?: Record<string, unknown>
   validation?: Record<string, unknown>
 }
+
+export interface EntryQualification {
+  status: string
+  valid: boolean
+  reason: string
+}
+
+export interface AcceptanceStatus {
+  ok: boolean
+  acceptance: Record<string, unknown>
+  booth_no: string
+  booth_status: string | null
+  reservation: Record<string, unknown> | null
+  reservation_status: string
+  receipt: Record<string, unknown> | null
+  receipt_count: number
+  receipt_duplicated: boolean
+  design_used: Record<string, unknown> | null
+  entry_qualification: EntryQualification
+  area_reusable_for_reapply: boolean
+}
+
+export interface BoothConfirmation {
+  ok: boolean
+  booth_no: string
+  acceptance_no: string
+  acceptance_status: string
+  receipt_no: string
+  receipt_count: number
+  reservation_status: string
+  entry_qualification: EntryQualification
+}
